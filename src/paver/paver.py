@@ -6,7 +6,7 @@ import os;
 import shutil;
 import argparse;
 import sys;
-from datetime import datetime;
+from datetime import datetime, timezone;
 import matplotlib;
 import numpy as np;
 import pandas as pd;
@@ -747,7 +747,7 @@ class Paver :
         
         #print >> index, '<h2>Performance Results</h2>';
         print('<p>', file=index);
-        print('Results written on', datetime.utcnow().ctime(), 'UTC', \
+        print('Results written on', datetime.now(timezone.utc).ctime(), 'UTC', \
         'using the <A href="http://www.gamsworld.org/performance/paver2/">PAVER 2 tools</A>.', file=index);
         print('</p>', file=index);
         print('<p>', file=index);
