@@ -16,7 +16,8 @@ FLOATCOLS = ['Time', 'PrimalBound', 'DualBound'];
 
 if os.path.isfile('solverrename.py') :
     print('executing solver rename file solverrename.py')
-    exec(compile(open('solverrename.py').read(), 'solverrename.py', 'exec'));
+    with open('solverrename.py') as f:
+        exec(compile(f.read(), 'solverrename.py', 'exec'));
 else :
     solverrename = {}; # pylint: disable=C0103
 

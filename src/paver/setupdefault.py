@@ -1,10 +1,16 @@
 '''PAVER default setup'''
 import numpy as np;
 
-import checkconsistency;
-import writesolvedata;
-import metric;
-import utils;
+try:
+    from . import checkconsistency;
+    from . import writesolvedata;
+    from . import metric;
+    from . import utils;
+except ImportError:
+    import checkconsistency;
+    import writesolvedata;
+    import metric;
+    import utils;
 
 def _splitusereval(usereval) :
     '''Splits value of --eval option.''' 
@@ -148,7 +154,7 @@ class PaverSetup :
         havedualbound = not ignoredualbounds and paver.hasSolveAttribute('DualBound') and len(set(valsbyattr['Gap']) - set([-np.inf, np.inf])) > 0;
         havedualgap = not ignoredualbounds and paver.hasSolveAttribute('DualGap') and not np.isinf(valsbyattr['DualGap'].min());
         
-        fails = paver.aggrsolvedata.loc[:, :, 'Fail'].astype(np.bool);
+        fails = paver.aggrsolvedata.loc[:, :, 'Fail'].astype(bool);
         failsany = fails.any(axis=1) | paver.instancedata['Fail'];
         
         # mask for no fails (for each solver) and no fail on instance in general
@@ -178,7 +184,7 @@ class PaverSetup :
         filtermaxgap = [];
         if havegap :
             for g in [paver.options['gaptol']] + paver.options['evalgap'] :
-                f = (paver.aggrsolvedata.loc[:, :, 'Gap'] <= g)[filternofail].fillna(False).astype(np.bool);
+                f = (paver.aggrsolvedata.loc[:, :, 'Gap'] <= g)[filternofail].fillna(False).astype(bool);
                 f.name = "gap <= %.6g%% and not failed" % (100*g);
                 filtermaxgap.append(f);
 
@@ -195,7 +201,7 @@ class PaverSetup :
         filtermaxprimgap = [];
         if paver.hasSolveAttribute('PrimalGap') :
             for g in [paver.options['gaptol']] + paver.options['evalgap'] :
-                f = (paver.aggrsolvedata.loc[:, :, 'PrimalGap'] <= g)[filternofail].fillna(False).astype(np.bool);
+                f = (paver.aggrsolvedata.loc[:, :, 'PrimalGap'] <= g)[filternofail].fillna(False).astype(bool);
                 f.name = "within %.6g%% of known optimal value and not failed" % (100*g);
                 filtermaxprimgap.append(f);
 
@@ -203,7 +209,7 @@ class PaverSetup :
         filtermaxdualgap = [];
         if havedualgap :
             for g in [paver.options['gaptol']] + paver.options['evalgap'] :
-                f = (paver.aggrsolvedata.loc[:, :, 'DualGap'] <= g)[filternofail].fillna(False).astype(np.bool);
+                f = (paver.aggrsolvedata.loc[:, :, 'DualGap'] <= g)[filternofail].fillna(False).astype(bool);
                 f.name = "dual gap <= %.6g%% and not failed" % (100*g);
                 filtermaxdualgap.append(f);
         

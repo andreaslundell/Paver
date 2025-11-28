@@ -7,7 +7,10 @@ import matplotlib.lines;
 import os;
 import math;
 
-import utils;
+try:
+    from . import utils;
+except ImportError:
+    import utils;
 
 # disable warning on future change in return_type for boxplot()
 import warnings;
@@ -192,8 +195,10 @@ class StatisticsGenerator():
             f.name = "all instances";
         # print f.name, f.count();
         
-        # apply filter and drop rows that are complete NaN
-        fdf = df[f].dropna(how = 'all').convert_objects(convert_numeric=True);
+        # apply filter and drop rows that are complete NaN, then convert to numeric
+        fdf = df[f].dropna(how = 'all');
+        for col in fdf.columns:
+            fdf[col] = pd.to_numeric(fdf[col], errors='ignore');
 
         #if len(fdf.index) == 0 :
         #   print 'No data left to evaluate attribute', metric.attribute, 'after applying filter "' + f.name + '". Skipping statistics.';
@@ -201,7 +206,9 @@ class StatisticsGenerator():
         
         # fill remaining NaN's with na value (only does something if f was a dataframe, too)
         if metric.navalue is not None :
-            fdf = fdf.fillna(metric.navalue).convert_objects(convert_numeric=True);
+            fdf = fdf.fillna(metric.navalue);
+            for col in fdf.columns:
+                fdf[col] = pd.to_numeric(fdf[col], errors='ignore');
         
         if virt :
             # add virtual best, worst (can depend on filter, so do it now, not earlier)
@@ -216,10 +223,10 @@ class StatisticsGenerator():
                 
             if metric.betterisup :
                 fdf['virt. best']  = fdfmax;
-                fdf['virt. worst'] = fdfmin.reindex_axis(fdf.dropna(how='any').index);
+                fdf['virt. worst'] = fdfmin.reindex(fdf.dropna(how='any').index);
             else :
                 fdf['virt. best']  = fdfmin;
-                fdf['virt. worst'] = fdfmax.reindex_axis(fdf.dropna(how='any').index);
+                fdf['virt. worst'] = fdfmax.reindex(fdf.dropna(how='any').index);
             #print fdf.to_string();
         
         # create dataframe for statistics
@@ -296,7 +303,9 @@ class StatisticsGenerator():
             
             # skip statistics if there are 0's in the reference values
             ratiotoref = None;
-            if (not haszero[refsolver]) and ('bool' not in fdf.get_dtype_counts()) :
+            dtype_counts = fdf.dtypes.value_counts();
+            has_bool = any(str(dt) == 'bool' for dt in dtype_counts.index);
+            if (not haszero[refsolver]) and (not has_bool) :
                 ratiotoref = fdf.div(fdf[refsolver], axis=0);
                 #print ratiotoref.to_string();
             
@@ -496,7 +505,7 @@ class StatisticsGenerator():
         # include virt. best / worst solver into fdf
         if virt :
             fdf['virt. best'] = fdfvirtbest;
-            fdf['virt. worst'] = fdfvirtworst.reindex_axis(fdf.dropna(how='any').index);
+            fdf['virt. worst'] = fdfvirtworst.reindex(fdf.dropna(how='any').index);
             #print fdf.to_string();
         
         # compute absolute profile

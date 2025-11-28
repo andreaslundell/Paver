@@ -1,7 +1,10 @@
 '''PAVER Consistency Checks.
 Checks that mark failed solver runs and instances.
 '''
-import utils;
+try:
+    from . import utils;
+except ImportError:
+    import utils;
 import numpy as np;
 
 class CheckTerminationStatus :

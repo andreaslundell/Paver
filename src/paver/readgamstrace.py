@@ -2,8 +2,12 @@
 import os;
 import numpy as np;
 
-import utils;
-from utils import TerminationStatus;
+try:
+    from . import utils;
+    from .utils import TerminationStatus;
+except ImportError:
+    import utils;
+    from utils import TerminationStatus;
 
 DEFAULTCOLS = ['InputFileName', 'ModelType', 'SolverName', 'NLP', 'MIP',
                'JulianDate', 'Direction', 'NumberOfEquations', 'NumberOfVariables', 'NumberOfDiscreteVariables',
@@ -106,7 +110,8 @@ SOLVERSTAT2TERMSTAT = {
 
 if os.path.isfile('solverrename.py') :
     print('executing solver rename file solverrename.py')
-    exec(compile(open('solverrename.py').read(), 'solverrename.py', 'exec'));
+    with open('solverrename.py') as f:
+        exec(compile(f.read(), 'solverrename.py', 'exec'));
 else :
     solverrename = {}; # pylint: disable=C0103
 
