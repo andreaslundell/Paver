@@ -1,7 +1,10 @@
 '''PAVER Consistency Checks.
 Checks that mark failed solver runs and instances.
 '''
-import utils;
+try:
+    from . import utils;
+except ImportError:
+    import utils;
 import numpy as np;
 
 class CheckTerminationStatus :
@@ -20,11 +23,11 @@ class CheckTerminationStatus :
                     failed = df['TerminationStatus'].map(np.isnan);
                 else :
                     failed = df['TerminationStatus'] == s;
-                df['Fail'][failed] = True;
+                df.loc[failed, 'Fail'] = True;
                 if np.isnan(s) :
-                    df['FailReason'][failed] += "No data.";
+                    df.loc[failed, 'FailReason'] += "No data.";
                 else :
-                    df['FailReason'][failed] += "Termstatus is " + utils.TerminationStatusNames[s];
+                    df.loc[failed, 'FailReason'] += "Termstatus is " + utils.TerminationStatusNames[s];
                 count += failed.sum();
         
         return count;
@@ -62,8 +65,8 @@ class CheckBounds :
                 # failed are those with absolute and relative error above tolerance
                 failed = abserr & relerr;
                                 
-                df['Fail'][failed] = True;
-                df['FailReason'][failed] += 'Primal bound contradicts best known dual bound';
+                df.loc[failed, 'Fail'] = True;
+                df.loc[failed, 'FailReason'] += 'Primal bound contradicts best known dual bound';
                 
                 count += failed.sum();
                 
@@ -85,8 +88,8 @@ class CheckBounds :
                 # failed are those with absolute and relative error above tolerance
                 failed = abserr & relerr;
                 
-                df['Fail'][failed] = True;
-                df['FailReason'][failed] += 'Dual bound contradicts best known primal bound';
+                df.loc[failed, 'Fail'] = True;
+                df.loc[failed, 'FailReason'] += 'Dual bound contradicts best known primal bound';
         
                 count += failed.sum();
                 
@@ -154,8 +157,8 @@ class CheckExaminer :
                 if paver.hasSolveAttribute('PrimalBound') :
                     failed &= (abs(df['PrimalBound']) < np.inf);
                     
-                df['Fail'][failed] = True;
-                df['FailReason'][failed] += attrib + ' > ' + str(tol[attrib]);
+                df.loc[failed, 'Fail'] = True;
+                df.loc[failed, 'FailReason'] += attrib + ' > ' + str(tol[attrib]);
                 
                 count += failed.sum(); 
         

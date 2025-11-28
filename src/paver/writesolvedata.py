@@ -6,10 +6,16 @@ import matplotlib.pyplot as plt;
 import numpy as np;
 import pandas as pd;
 
-from utils import Enumeration;
-from utils import TerminationStatus;
-import utils;
-import HTML;
+try:
+    from .utils import Enumeration;
+    from .utils import TerminationStatus;
+    from . import utils;
+    from . import HTML;
+except ImportError:
+    from utils import Enumeration;
+    from utils import TerminationStatus;
+    import utils;
+    import HTML;
 
 ColumnAlign = Enumeration("left center right");  # pylint: disable=C0103
 
@@ -691,11 +697,16 @@ class SolveDataWriter() :
         print("</P>", file=out);
         
         # print small statistics of solve attributes
-        # why is this not working???
-        # df2 = solvedata.transpose(2,1,0).to_frame().convert_objects(convert_numeric=True).describe();
+        # Collect all data for each attribute across all solver runs
         df2 = pd.DataFrame(index = df1.index, columns = solvedata.minor_axis);
         for a in solvedata.minor_axis :
-            df2[a] = solvedata.loc[:, :, a].convert_objects(convert_numeric=True).stack().describe();
+            # collect all values for this attribute from all solver runs
+            all_vals = [];
+            for sr in solvedata.items:
+                col_data = pd.to_numeric(solvedata[sr][a], errors='coerce');
+                all_vals.extend(col_data.dropna().tolist());
+            if all_vals:
+                df2[a] = pd.Series(all_vals).describe();
         print("<P>Solve Attributes (all solver runs):<BR>", file=out);
         df2.transpose().to_html(out, float_format = '{0:.2f}'.format);
         print("</P>", file=out)
@@ -798,9 +809,14 @@ class SolveDataWriter() :
         # print small statistics of instance and solve run attributes
         if outattrranges is not None :
             df1 = self._paver.instancedata.describe();
-            # why is this not working???
-            # df2 = solvedata.transpose(2,1,0).to_frame().convert_objects(convert_numeric=True).describe();
+            # Collect all data for each attribute across all solver runs
             df2 = pd.DataFrame(index = df1.index, columns = solvedata.minor_axis);
             for a in solvedata.minor_axis :
-                df2[a] = solvedata.loc[:, :, a].convert_objects(convert_numeric=True).stack().describe();
+                # collect all values for this attribute from all solver runs
+                all_vals = [];
+                for sr in solvedata.items:
+                    col_data = pd.to_numeric(solvedata[sr][a], errors='coerce');
+                    all_vals.extend(col_data.dropna().tolist());
+                if all_vals:
+                    df2[a] = pd.Series(all_vals).describe();
             print(pd.concat([df1, df2], axis=1).transpose(), file=outattrranges);

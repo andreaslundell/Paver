@@ -14,26 +14,178 @@ import pandas as pd;
 matplotlib.use('svg');
 matplotlib.use('agg');
 
-import HTML;
-import utils;
-import readgamstrace;
-import readscipsolu;
-import readsolvetrace;
-import checkconsistency;
-import solvestat;
-import writesolvedata;
+try:
+    from . import HTML;
+    from . import utils;
+    from . import readgamstrace;
+    from . import readscipsolu;
+    from . import readsolvetrace;
+    from . import checkconsistency;
+    from . import solvestat;
+    from . import writesolvedata;
+except ImportError:
+    import HTML;
+    import utils;
+    import readgamstrace;
+    import readscipsolu;
+    import readsolvetrace;
+    import checkconsistency;
+    import solvestat;
+    import writesolvedata;
 
 DEFAULTZEROGAPTOL = 1e-9;
 DEFAULTWRITETEXT = None;
 DEFAULTWRITEHTML = 'results';
 DEFAULTFIGFORMAT = 'png';
 
+
+class SolveDataPanel:
+    '''A Panel-like class to replace deprecated pd.Panel.
+    
+    Provides a dictionary-of-DataFrames interface with Panel-like accessors.
+    - items: solver@run pairs
+    - major_axis: instance names  
+    - minor_axis: solve attributes
+    '''
+    
+    def __init__(self, items=None, major_axis=None, minor_axis=None):
+        self._data = {};  # dict of DataFrames, keyed by solver@run
+        self._major_axis = pd.Index([] if major_axis is None else major_axis);
+        self._minor_axis = pd.Index([] if minor_axis is None else minor_axis);
+        
+        if items is not None:
+            for item in items:
+                self._data[item] = pd.DataFrame(index=self._major_axis, columns=self._minor_axis);
+    
+    @property
+    def items(self):
+        return pd.Index(self._data.keys());
+    
+    @property
+    def major_axis(self):
+        return self._major_axis;
+    
+    @property
+    def minor_axis(self):
+        return self._minor_axis;
+    
+    def __getitem__(self, key):
+        return self._data[key];
+    
+    def __setitem__(self, key, value):
+        self._data[key] = value;
+        # Update axes if needed
+        if isinstance(value, pd.DataFrame):
+            self._major_axis = self._major_axis.union(value.index);
+            self._minor_axis = self._minor_axis.union(value.columns);
+    
+    def __contains__(self, key):
+        return key in self._data;
+    
+    def __iter__(self):
+        return iter(self._data);
+    
+    def __len__(self):
+        return len(self._data);
+    
+    def _update_axes(self):
+        '''Update major and minor axes based on all DataFrames.'''
+        if len(self._data) == 0:
+            return;
+        all_indices = pd.Index([]);
+        all_columns = pd.Index([]);
+        for df in self._data.values():
+            all_indices = all_indices.union(df.index);
+            all_columns = all_columns.union(df.columns);
+        self._major_axis = all_indices;
+        self._minor_axis = all_columns;
+    
+    def add_instance(self, instance):
+        '''Add an instance (row) to all DataFrames.'''
+        if instance not in self._major_axis:
+            self._major_axis = self._major_axis.append(pd.Index([instance]));
+            for key in self._data:
+                self._data[key] = self._data[key].reindex(self._major_axis);
+    
+    def add_attribute(self, attrname):
+        '''Add an attribute (column) to all DataFrames.'''
+        if attrname not in self._minor_axis:
+            self._minor_axis = self._minor_axis.append(pd.Index([attrname]));
+            for key in self._data:
+                if attrname not in self._data[key].columns:
+                    self._data[key][attrname] = np.nan;
+    
+    def to_frame(self, filter_observations=True):
+        '''Convert to a DataFrame with MultiIndex.'''
+        if len(self._data) == 0:
+            return pd.DataFrame();
+        
+        frames = [];
+        for key, df in self._data.items():
+            df_copy = df.copy();
+            df_copy['_solver_run'] = key;
+            frames.append(df_copy);
+        
+        result = pd.concat(frames, ignore_index=False);
+        result = result.set_index('_solver_run', append=True);
+        result = result.swaplevel(0, 1);
+        
+        if filter_observations:
+            result = result.dropna(how='all');
+        
+        return result;
+    
+    def select(self, selector, axis=1):
+        '''Select instances based on a boolean Series selector.'''
+        new_panel = SolveDataPanel();
+        selected_instances = selector[selector].index;
+        new_panel._major_axis = pd.Index(selected_instances);
+        new_panel._minor_axis = self._minor_axis.copy();
+        for key, df in self._data.items():
+            new_panel._data[key] = df.loc[df.index.intersection(selected_instances)].copy();
+        return new_panel;
+    
+    @property
+    def loc(self):
+        '''Returns a _LocIndexer for Panel-like .loc[:, :, attr] access.'''
+        return _PanelLocIndexer(self);
+
+
+class _PanelLocIndexer:
+    '''Helper class to provide Panel-like .loc[:, :, attr] indexing.'''
+    
+    def __init__(self, panel):
+        self._panel = panel;
+    
+    def __getitem__(self, key):
+        '''Support .loc[:, :, attr] style indexing.
+        
+        Returns a DataFrame with items as columns and major_axis as index,
+        containing the values for the specified attribute.
+        '''
+        if isinstance(key, tuple) and len(key) == 3:
+            # .loc[:, :, attr] - get all items and instances for one attribute
+            _, _, attr = key;
+            result = pd.DataFrame(index=self._panel.major_axis, columns=self._panel.items);
+            for item in self._panel.items:
+                if attr in self._panel[item].columns:
+                    result[item] = self._panel[item][attr];
+            return result;
+        else:
+            raise KeyError("SolveDataPanel.loc requires 3-element tuple indexing like .loc[:, :, 'attr']");
+
+
 def _defaultaggrfunc(attribute, rundata) :
     '''Returns aggregated value for of several solver runs on the same instance for a particular solve attribute.''' 
     
     # try to convert to numerics (bool, int, float, ...)
     if attribute != 'FailReason' :
-        rundata = rundata.convert_objects(convert_numeric = True);
+        rundata = rundata.infer_objects();
+        for col in rundata.index:
+            try:
+                rundata[col] = pd.to_numeric(rundata[col]);
+            except (ValueError, TypeError):
+                pass;
     
     if attribute == 'TerminationStatus' :
         # give preference to the worst one (error over other over capability over limits over normal)
@@ -47,7 +199,7 @@ def _defaultaggrfunc(attribute, rundata) :
         
         return status;
     
-    if rundata.dtype == np.bool :
+    if rundata.dtype == np.bool_ :
         # for a series of Booleans, we currently return the maximum ('or'), which is good if attribute is Fail
         return rundata.max();
     
@@ -55,13 +207,13 @@ def _defaultaggrfunc(attribute, rundata) :
         # for numeric values, return the mean value
         return rundata.mean();
     
-    if isinstance(rundata[0], str) :
+    if isinstance(rundata.iloc[0], str) :
         result = '';
-        for (_, r), d in rundata.items() :
+        for idx, d in rundata.items() :
             if d != '' :
                 if len(result) > 0 :
                     result += ' ';
-                result += 'Run ' + str(r) + ': ' + d;
+                result += 'Run ' + str(idx) + ': ' + d;
         return result;
     
     print('Warning: Unknown data type for attribute ' + attribute + '. Using NaN in aggregation of solver runs.');
@@ -74,7 +226,7 @@ class Paver :
     - index: instance names
     - column: instance attributes (#variables, best known bounds, ...)
     
-    The solvedata is a Pandas Panel with
+    The solvedata is a SolveDataPanel (dict of DataFrames) with
     - items: the solver@run pair as string
     - major_axis: instance names
     - minor_axis: solve attributes (solve time, #nodes, best bounds, ...)
@@ -88,7 +240,7 @@ class Paver :
     
     def __init__(self, paversetup, options) :
         self.instancedata = pd.DataFrame();
-        self.solvedata = pd.Panel();
+        self.solvedata = SolveDataPanel();
         self.solvetraces = {};
         self.aggrsolvedata = None;
         self.aggregated = None;
@@ -119,24 +271,17 @@ class Paver :
         
         if instance not in self.instancedata.index :
             # add instance to index of instance data
-            self.instancedata = self.instancedata.append(pd.DataFrame({}, index = [instance]));
+            self.instancedata = pd.concat([self.instancedata, pd.DataFrame({}, index = [instance])]);
 
         if instance not in self.solvedata.major_axis :
-            # transpose to get instances on items axis
-            x = self.solvedata.transpose(1, 0, 2);
-            # add a new data frame for this instance
-            x[instance] = pd.DataFrame(index = self.solvedata.items, columns = self.solvedata.minor_axis);
-            # transpose back
-            self.solvedata = x.transpose(1, 0, 2);
+            # add instance to solvedata panel
+            self.solvedata.add_instance(instance);
             
     def addSolverRun(self, solver, run) :
         '''Make a solver run known to PAVER.'''
         
         if solver+'@'+run not in self.solvedata :
             # add a new data frame for this solver
-            #midx = pd.MultiIndex.from_tuples([(solver, run)], names = ['Solver', 'Run']);
-            #print midx;
-            #self.solvedata[midx[0]] = pd.DataFrame(index = self.solvedata.major_axis, columns = self.solvedata.minor_axis);
             self.solvedata[solver+'@'+run] = pd.DataFrame(index = self.solvedata.major_axis, columns = self.solvedata.minor_axis);
             
     def addInstanceAttribute(self, instance, attrname, attrvalue = None) :
@@ -181,24 +326,27 @@ class Paver :
             self.addInstance(instance);
             
         if attrname not in self.solvedata.minor_axis :
-            # transpose to get attribute names on items axis
-            x = self.solvedata.transpose(2, 1, 0);
-            # add a new data frame for this attribute
-            x[attrname] = pd.DataFrame(index = self.solvedata.items, columns = self.solvedata.major_axis);
-            # transpose back
-            self.solvedata = x.transpose(2, 1, 0);
+            # add attribute to all solver DataFrames
+            self.solvedata.add_attribute(attrname);
             
         # assign value
         if attrvalue is not None :
             assert solver is not None;
             assert run is not None;
             assert instance is not None;
-            if np.isnan(self.solvedata[solver+'@'+run][attrname][instance]) :
+            solverrun = solver+'@'+run;
+            try:
+                current_val = self.solvedata[solverrun][attrname][instance];
+                is_nan = pd.isna(current_val);
+            except (KeyError, TypeError):
+                is_nan = True;
+            
+            if is_nan :
                 # replace NaN by attrvalue
-                self.solvedata[solver+'@'+run][attrname][instance] = attrvalue;
+                self.solvedata[solverrun].loc[instance, attrname] = attrvalue;
             else :
                 # already have an entry, assert that we try to set to the same value
-                assert self.solvedata[solver+'@'+run][attrname][instance] == attrvalue;
+                assert self.solvedata[solverrun][attrname][instance] == attrvalue;
                 
     def hasSolveAttributes(self, instance, solver, run) :
         '''Indicates whether some solve attribute is already set for a particular instance and solver run.'''
@@ -424,10 +572,12 @@ class Paver :
         for attr in self.solvedata.minor_axis :
             # for each instance (items)
             for inst in self.solvedata.major_axis :
-                aggrval = _defaultaggrfunc(attr, self.solvedata.ix[solverruns, inst, attr]);
+                # collect values from all runs for this instance and attribute
+                rundata = pd.Series([self.solvedata[s+'@'+r][attr][inst] for s, r in solverruns], 
+                                   index=[s+'@'+r for s, r in solverruns]);
+                aggrval = _defaultaggrfunc(attr, rundata);
                 #print attr, inst, '=', aggrval;
-                self.aggrsolvedata[solver][attr][inst] = aggrval;
-                #self.aggrsolvedata.set_value(solver, attr, inst, aggrval);
+                self.aggrsolvedata[solver].loc[inst, attr] = aggrval;
 
     def _aggregateSolvedata(self) :
         '''Aggregates runs belongs to the same solver in solvedata and stores result in aggrsolvedata.
@@ -438,7 +588,7 @@ class Paver :
         for solverrun in self.solvedata.items :
             solvers.add(solverrun.split('@')[0]);
                 
-        self.aggrsolvedata = pd.Panel(items = solvers, major_axis = self.solvedata.major_axis, minor_axis = self.solvedata.minor_axis);
+        self.aggrsolvedata = SolveDataPanel(items = solvers, major_axis = self.solvedata.major_axis, minor_axis = self.solvedata.minor_axis);
         
         for solver in solvers :
             solverruns = [];
@@ -737,7 +887,8 @@ if __name__ == '__main__' :
         setupfile = os.path.join(os.path.dirname(__file__), 'setupdefault.py');
     
     print('reading setup file', setupfile);
-    exec(compile(open(setupfile).read(), setupfile, 'exec'));
+    with open(setupfile) as f:
+        exec(compile(f.read(), setupfile, 'exec'));
     setup = PaverSetup();  # pylint: disable=E0602
     
     paverparser = setupArgumentParser(setup);

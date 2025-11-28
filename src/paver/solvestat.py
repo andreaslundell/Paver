@@ -7,7 +7,10 @@ import matplotlib.lines;
 import os;
 import math;
 
-import utils;
+try:
+    from . import utils;
+except ImportError:
+    import utils;
 
 # disable warning on future change in return_type for boxplot()
 import warnings;
@@ -192,8 +195,10 @@ class StatisticsGenerator():
             f.name = "all instances";
         # print f.name, f.count();
         
-        # apply filter and drop rows that are complete NaN
-        fdf = df[f].dropna(how = 'all').convert_objects(convert_numeric=True);
+        # apply filter and drop rows that are complete NaN, then convert to numeric
+        fdf = df[f].dropna(how = 'all');
+        for col in fdf.columns:
+            fdf[col] = pd.to_numeric(fdf[col], errors='ignore');
 
         #if len(fdf.index) == 0 :
         #   print 'No data left to evaluate attribute', metric.attribute, 'after applying filter "' + f.name + '". Skipping statistics.';
@@ -201,7 +206,9 @@ class StatisticsGenerator():
         
         # fill remaining NaN's with na value (only does something if f was a dataframe, too)
         if metric.navalue is not None :
-            fdf = fdf.fillna(metric.navalue).convert_objects(convert_numeric=True);
+            fdf = fdf.fillna(metric.navalue);
+            for col in fdf.columns:
+                fdf[col] = pd.to_numeric(fdf[col], errors='ignore');
         
         if virt :
             # add virtual best, worst (can depend on filter, so do it now, not earlier)
@@ -216,10 +223,10 @@ class StatisticsGenerator():
                 
             if metric.betterisup :
                 fdf['virt. best']  = fdfmax;
-                fdf['virt. worst'] = fdfmin.reindex_axis(fdf.dropna(how='any').index);
+                fdf['virt. worst'] = fdfmin.reindex(fdf.dropna(how='any').index);
             else :
                 fdf['virt. best']  = fdfmin;
-                fdf['virt. worst'] = fdfmax.reindex_axis(fdf.dropna(how='any').index);
+                fdf['virt. worst'] = fdfmax.reindex(fdf.dropna(how='any').index);
             #print fdf.to_string();
         
         # create dataframe for statistics
@@ -296,7 +303,9 @@ class StatisticsGenerator():
             
             # skip statistics if there are 0's in the reference values
             ratiotoref = None;
-            if (not haszero[refsolver]) and ('bool' not in fdf.get_dtype_counts()) :
+            dtype_counts = fdf.dtypes.value_counts();
+            has_bool = any(str(dt) == 'bool' for dt in dtype_counts.index);
+            if (not haszero[refsolver]) and (not has_bool) :
                 ratiotoref = fdf.div(fdf[refsolver], axis=0);
                 #print ratiotoref.to_string();
             
@@ -496,7 +505,7 @@ class StatisticsGenerator():
         # include virt. best / worst solver into fdf
         if virt :
             fdf['virt. best'] = fdfvirtbest;
-            fdf['virt. worst'] = fdfvirtworst.reindex_axis(fdf.dropna(how='any').index);
+            fdf['virt. worst'] = fdfvirtworst.reindex(fdf.dropna(how='any').index);
             #print fdf.to_string();
         
         # compute absolute profile
@@ -816,25 +825,35 @@ class StatisticsGenerator():
                 # boxplot
                 if outcome.metric.boxplot :
                     plt.clf();
-                    if bw :
-                        bp = outcome.data.boxplot(grid = False); # return_type = 'axes'
-                        plt.setp(bp['boxes'], color='black')
-                        plt.setp(bp['medians'], color='black')
-                        plt.setp(bp['whiskers'], color='black')
-                        plt.setp(bp['fliers'], color='black', marker='+')
-                    else :
-                        outcome.data.boxplot(); # return_type = 'axes'
-                    plt.title(outcome.metric.attribute + '\nFilter: ' + outcome.filter.name);
-                    
-                    plotfile = fileprefix + 'boxplot{0:03d}'.format(count);
-                    with utils.Timer() :
-                        plt.savefig(os.path.join(outdir, plotfile + '.png'));
-                    if paver.options['figformat'] != 'png' :
-                        with utils.Timer() :
-                            plt.savefig(os.path.join(outdir, plotfile + '.' + paver.options['figformat']));
-                    plt.close();
-                    
-                    print("<a href=" + plotfile + "." + paver.options['figformat'] + "><img src=" + plotfile + ".png width=300></a>", file=out);
+                    # Select only numeric columns for boxplot and ensure clean numeric data
+                    try:
+                        numeric_data = outcome.data.select_dtypes(include=[np.number]);
+                        # Drop columns that contain infinities and convert to float to ensure homogeneous array
+                        numeric_data = numeric_data.replace([np.inf, -np.inf], np.nan);
+                        numeric_data = numeric_data.astype(float);
+                        if len(numeric_data.columns) > 0 :
+                            if bw :
+                                bp = numeric_data.boxplot(grid = False); # return_type = 'axes'
+                                plt.setp(bp['boxes'], color='black')
+                                plt.setp(bp['medians'], color='black')
+                                plt.setp(bp['whiskers'], color='black')
+                                plt.setp(bp['fliers'], color='black', marker='+')
+                            else :
+                                numeric_data.boxplot(); # return_type = 'axes'
+                            plt.title(outcome.metric.attribute + '\nFilter: ' + outcome.filter.name);
+                            
+                            plotfile = fileprefix + 'boxplot{0:03d}'.format(count);
+                            with utils.Timer() :
+                                plt.savefig(os.path.join(outdir, plotfile + '.png'));
+                            if paver.options['figformat'] != 'png' :
+                                with utils.Timer() :
+                                    plt.savefig(os.path.join(outdir, plotfile + '.' + paver.options['figformat']));
+                            plt.close();
+                            
+                            print("<a href=" + plotfile + "." + paver.options['figformat'] + "><img src=" + plotfile + ".png width=300></a>", file=out);
+                    except (ValueError, TypeError) as e:
+                        # Skip boxplot if data cannot be converted to homogeneous numeric array
+                        plt.close();
 
                 print("</P>", file=out);
 
@@ -956,25 +975,33 @@ class StatisticsGenerator():
                 # boxplot
                 if outcome.metric.boxplot and data is not None:
                     plt.clf();
-                    if bw :
-                        bp = data.boxplot(grid = False); # return_type = 'axes'
-                        plt.setp(bp['boxes'], color='black')
-                        plt.setp(bp['medians'], color='black')
-                        plt.setp(bp['whiskers'], color='black')
-                        plt.setp(bp['fliers'], color='black', marker='+')
-                    else :
-                        data.boxplot(); # return_type = 'axes'
-                    plt.title(outcome.metric.attribute + ' w.r.t. ' + str(refsolver) + '\nFilter: ' + outcome.filter.name);
-                    
-                    plotfile = fileprefix + 'boxplot{0:03d}_'.format(count) + str(refsolver).translate(str.maketrans('', '', " ()',"));
-                    with utils.Timer() :
-                        plt.savefig(os.path.join(outdir, plotfile + '.png'));
-                    if paver.options['figformat'] != 'png' :
-                        with utils.Timer() :
-                            plt.savefig(os.path.join(outdir, plotfile + '.' + paver.options['figformat']));
-                    plt.close();
-                    
-                    print("<a href=" + plotfile + "." + paver.options['figformat'] + "><img src=" + plotfile + ".png width=300></a>", file=out);
+                    try:
+                        # Ensure clean numeric data for boxplot
+                        numeric_data = data.select_dtypes(include=[np.number]);
+                        numeric_data = numeric_data.replace([np.inf, -np.inf], np.nan);
+                        numeric_data = numeric_data.astype(float);
+                        if len(numeric_data.columns) > 0:
+                            if bw :
+                                bp = numeric_data.boxplot(grid = False); # return_type = 'axes'
+                                plt.setp(bp['boxes'], color='black')
+                                plt.setp(bp['medians'], color='black')
+                                plt.setp(bp['whiskers'], color='black')
+                                plt.setp(bp['fliers'], color='black', marker='+')
+                            else :
+                                numeric_data.boxplot(); # return_type = 'axes'
+                            plt.title(outcome.metric.attribute + ' w.r.t. ' + str(refsolver) + '\nFilter: ' + outcome.filter.name);
+                            
+                            plotfile = fileprefix + 'boxplot{0:03d}_'.format(count) + str(refsolver).translate(str.maketrans('', '', " ()',"));
+                            with utils.Timer() :
+                                plt.savefig(os.path.join(outdir, plotfile + '.png'));
+                            if paver.options['figformat'] != 'png' :
+                                with utils.Timer() :
+                                    plt.savefig(os.path.join(outdir, plotfile + '.' + paver.options['figformat']));
+                            plt.close();
+                            
+                            print("<a href=" + plotfile + "." + paver.options['figformat'] + "><img src=" + plotfile + ".png width=300></a>", file=out);
+                    except (ValueError, TypeError) as e:
+                        plt.close();
 
                 # bar charts for each type of mean
                 if outcome.metric.means :
